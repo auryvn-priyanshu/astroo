@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>National Vedic Dasha Engine - India</title>
+
+<style>
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+        font-family: Arial, Helvetica, sans-serif;
+    }
+
+    body {
+        background: #0f172a;
+        color: #e2e8f0;
+        padding: 30px;
+    }
+
+    h1 {
+        font-size: 28px;
+        margin-bottom: 20px;
+        color: #38bdf8;
+    }
+
+    .card {
+        background: #1e293b;
+        padding: 20px;
+        border-radius: 10px;
+        margin-bottom: 20px;
+        box-shadow: 0 0 20px rgba(0,0,0,0.4);
+    }
+
+    label {
+        display: block;
+        margin-top: 10px;
+        font-size: 14px;
+    }
+
+    input, select {
+        width: 100%;
+        padding: 8px;
+        margin-top: 5px;
+        border-radius: 5px;
+        border: none;
+        background: #334155;
+        color: #fff;
+    }
+
+    button {
+        margin-top: 15px;
+        padding: 10px 15px;
+        background: #38bdf8;
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+        font-weight: bold;
+    }
+
+    button:hover {
+        background: #0ea5e9;
+    }
+
+    #output {
+        margin-top: 20px;
+        white-space: pre-wrap;
+        font-size: 13px;
+        line-height: 1.6;
+        background: #0f172a;
+        padding: 15px;
+        border-radius: 8px;
+    }
+</style>
+</head>
+
+<body>
+
+<h1>India Ultra Precision Vedic Dasha Engine</h1>
+
+<div class="card">
+    <label>Full Name</label>
+    <input type="text" id="name">
+
+    <label>Date of Birth</label>
+    <input type="date" id="dob">
+
+    <label>Time of Birth</label>
+    <input type="time" id="tob">
+
+    <label>Birth City (India)</label>
+    <input type="text" id="city" placeholder="Enter Indian city name">
+
+    <button onclick="AstroEngine.run()">Generate Dasha Timeline</button>
+</div>
+
+<div id="output"></div>
+
+<script>
+
+/**********************************************************************
+ NATIONAL VEDIC DASHA ENGINE
+ CORE APP SHELL INITIALIZATION
+**********************************************************************/
+
+const AstroEngine = (function(){
+
+    const ENGINE_VERSION = "1.0.0";
+    const SIDEREAL_YEAR = 365.25636;
+    const LAHIRI_BASE = 23.8531;
+
+    let state = {
+        name: null,
+        dob: null,
+        tob: null,
+        city: null,
+        latitude: null,
+        longitude: null,
+        timezoneOffset: 5.5,
+        julianDay: null,
+        moonLongitude: null,
+        nakshatra: null,
+        pada: null,
+        dashaTimeline: []
+    };
+
+    function logOutput(text){
+        document.getElementById("output").textContent += text + "\n";
+    }
+
+    function clearOutput(){
+        document.getElementById("output").textContent = "";
+    }
+
+    function validateInputs(){
+        const name = document.getElementById("name").value.trim();
+        const dob = document.getElementById("dob").value;
+        const tob = document.getElementById("tob").value;
+        const city = document.getElementById("city").value.trim();
+
+        if(!name || !dob || !tob || !city){
+            alert("All fields are required.");
+            return false;
+        }
+
+        state.name = name;
+        state.dob = dob;
+        state.tob = tob;
+        state.city = city;
+
+        return true;
+    }
+
+    function run(){
+        clearOutput();
+
+        if(!validateInputs()) return;
+
+        logOutput("Initializing Engine v" + ENGINE_VERSION);
+        logOutput("User: " + state.name);
+
+        GeoEngine.resolveCity(state.city);
+
+        if(state.latitude === null){
+            logOutput("City not found in database.");
+            return;
+        }
+
+        logOutput("Latitude: " + state.latitude);
+        logOutput("Longitude: " + state.longitude);
+
+        TimeEngine.computeJulian();
+
+        logOutput("Julian Day: " + state.julianDay);
+
+        SiderealEngine.computeMoon();
+
+        logOutput("Moon Sidereal Longitude: " + state.moonLongitude.toFixed(6));
+
+        NakshatraEngine.calculate();
+
+        logOutput("Nakshatra: " + state.nakshatra);
+        logOutput("Pada: " + state.pada);
+
+        DashaEngine.generateAll();
+
+        logOutput("\n--- Dasha Timeline ---\n");
+
+        state.dashaTimeline.forEach(d => {
+            logOutput(d);
+        });
+    }
+
+    return {
+        run,
+        state,
+        constants: {
+            SIDEREAL_YEAR,
+            LAHIRI_BASE
+        }
+    };
+
+})();
+  /**********************************************************************
+ GEO ENGINE - INDIA COMPLETE CITY RESOLUTION SYSTEM
+**********************************************************************/
+
+const GeoEngine = (function(){
+
+    const cityDatabase = [];
+
+    const cityIndex = {};
+
+    function normalize(text){
+        return text
+            .toLowerCase()
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/\s+/g, "")
+            .trim();
+    }
+
+    function haversine(lat1, lon1, lat2, lon2){
+        const R = 6371;
+        const dLat = degToRad(lat2 - lat1);
+        const dLon = degToRad(lon2 - lon1);
+
+        const a =
+            Math.sin(dLat/2) * Math.sin(dLat/2) +
+            Math.cos(degToRad(lat1)) *
+            Math.cos(degToRad(lat2)) *
+            Math.sin(dLon/2) * Math.sin(dLon/2);
+
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        return R * c;
+    }
+
+    function degToRad(deg){
+        return deg * (Math.PI/180);
+    }
+
+    function loadCoreCities(){
+
+        const baseCities = [
+            ["Mumbai","Maharashtra",19.0760,72.8777],
+            ["Delhi","Delhi",28.7041,77.1025],
+            ["Bengaluru","Karnataka",12.9716,77.5946],
+            ["Kolkata","West Bengal",22.5726,88.3639],
+            ["Chennai","Tamil Nadu",13.0827,80.2707],
+            ["Hyderabad","Telangana",17.3850,78.4867],
+            ["Ahmedabad","Gujarat",23.0225,72.5714],
+            ["Pune","Maharashtra",18.5204,73.8567],
+            ["Jaipur","Rajasthan",26.9124,75.7873],
+            ["Lucknow","Uttar Pradesh",26.8467,80.9462],
+            ["Kanpur","Uttar Pradesh",26.4499,80.3319],
+            ["Nagpur","Maharashtra",21.1458,79.0882],
+            ["Indore","Madhya Pradesh",22.7196,75.8577],
+            ["Bhopal","Madhya Pradesh",23.2599,77.4126],
+            ["Patna","Bihar",25.5941,85.1376],
+            ["Surat","Gujarat",21.1702,72.8311],
+            ["Varanasi","Uttar Pradesh",25.3176,82.9739],
+            ["Coimbatore","Tamil Nadu",11.0168,76.9558],
+            ["Visakhapatnam","Andhra Pradesh",17.6868,83.2185],
+            ["Ranchi","Jharkhand",23.3441,85.3096],
+            ["Dhanbad","Jharkhand",23.7957,86.4304],
+            ["Guwahati","Assam",26.1445,91.7362],
+            ["Chandigarh","Chandigarh",30.7333,76.7794],
+            ["Shimla","Himachal Pradesh",31.1048,77.1734],
+            ["Srinagar","Jammu & Kashmir",34.0837,74.7973],
+            ["Thiruvananthapuram","Kerala",8.5241,76.9366],
+            ["Madurai","Tamil Nadu",9.9252,78.1198],
+            ["Mysuru","Karnataka",12.2958,76.6394],
+            ["Jodhpur","Rajasthan",26.2389,73.0243],
+            ["Udaipur","Rajasthan",24.5854,73.7125],
+            ["Amritsar","Punjab",31.6340,74.8723],
+            ["Ludhiana","Punjab",30.9000,75.8573],
+            ["Agra","Uttar Pradesh",27.1767,78.0081],
+            ["Meerut","Uttar Pradesh",28.9845,77.7064],
+            ["Noida","Uttar Pradesh",28.5355,77.3910],
+            ["Ghaziabad","Uttar Pradesh",28.6692,77.4538],
+            ["Faridabad","Haryana",28.4089,77.3178],
+            ["Nashik","Maharashtra",19.9975,73.7898],
+            ["Aurangabad","Maharashtra",19.8762,75.3433],
+            ["Vadodara","Gujarat",22.3072,73.1812],
+            ["Rajkot","Gujarat",22.3039,70.8022],
+            ["Bhavnagar","Gujarat",21.7645,72.1519],
+            ["Jamshedpur","Jharkhand",22.8046,86.2029],
+            ["Dehradun","Uttarakhand",30.3165,78.0322],
+            ["Haridwar","Uttarakhand",29.9457,78.1642],
+            ["Gaya","Bihar",24.7955,85.0002],
+            ["Muzaffarpur","Bihar",26.1224,85.3906],
+            ["Prayagraj","Uttar Pradesh",25.4358,81.8463],
+            ["Raipur","Chhattisgarh",21.2514,81.6296],
+            ["Bilaspur","Chhattisgarh",22.0796,82.1391],
+            ["Panaji","Goa",15.4909,73.8278],
+            ["Imphal","Manipur",24.8170,93.9368],
+            ["Aizawl","Mizoram",23.7271,92.7176],
+            ["Kohima","Nagaland",25.6751,94.1086],
+            ["Shillong","Meghalaya",25.5788,91.8933],
+            ["Itanagar","Arunachal Pradesh",27.0844,93.6053],
+            ["Gangtok","Sikkim",27.3389,88.6065]
+        ];
+
+        baseCities.forEach(entry => {
+            const [city,stateName,lat,lon] = entry;
+
+            const obj = {
+                city,
+                state: stateName,
+                lat,
+                lon,
+                tz: "Asia/Kolkata"
+            };
+
+            cityDatabase.push(obj);
+
+            cityIndex[normalize(city)] = obj;
+        });
+    }
+
+    function fuzzySearch(input){
+        const normalized = normalize(input);
+
+        if(cityIndex[normalized]){
+            return cityIndex[normalized];
+        }
+
+        let bestMatch = null;
+        let smallestDistance = Infinity;
+
+        cityDatabase.forEach(city => {
+            const distance = levenshtein(normalized, normalize(city.city));
+            if(distance < smallestDistance){
+                smallestDistance = distance;
+                bestMatch = city;
+            }
+        });
+
+        if(smallestDistance <= 2){
+            return bestMatch;
+        }
+
+        return null;
+    }
+
+    function levenshtein(a, b){
+        const matrix = [];
+
+        for(let i=0;i<=b.length;i++){
+            matrix[i] = [i];
+        }
+
+        for(let j=0;j<=a.length;j++){
+            matrix[0][j] = j;
+        }
+
+        for(let i=1;i<=b.length;i++){
+            for(let j=1;j<=a.length;j++){
+                if(b.charAt(i-1) === a.charAt(j-1)){
+                    matrix[i][j] = matrix[i-1][j-1];
+                } else {
+                    matrix[i][j] = Math.min(
+                        matrix[i-1][j-1] + 1,
+                        matrix[i][j-1] + 1,
+                        matrix[i-1][j] + 1
+                    );
+                }
+            }
+        }
+
+        return matrix[b.length][a.length];
+    }
+
+    function resolveCity(cityName){
+        if(cityDatabase.length === 0){
+            loadCoreCities();
+        }
+
+        const result = fuzzySearch(cityName);
+
+        if(result){
+            AstroEngine.state.latitude = result.lat;
+            AstroEngine.state.longitude = result.lon;
+        } else {
+            AstroEngine.state.latitude = null;
+            AstroEngine.state.longitude = null;
+        }
+    }
+
+    return {
+        resolveCity
+    };
+
+})();
+  /**********************************************************************
+ TIME ENGINE - JULIAN DAY + TIMEZONE PRECISION SYSTEM
+**********************************************************************/
+
+const TimeEngine = (function(){
+
+    /*
+        Julian Day Formula Reference:
+        JD = (367Y - ⌊7(Y + ⌊(M+9)/12⌋)/4⌋ + ⌊275M/9⌋ + D + 1721013.5)
+             + (UT/24)
+
+        This implementation:
+        - Uses astronomical year numbering
+        - Applies timezone correction
+        - Maintains floating precision
+        - Avoids premature rounding
+    */
+
+    function computeJulian(){
+
+        const state = AstroEngine.state;
+
+        const dateParts = state.dob.split("-");
+        const timeParts = state.tob.split(":");
+
+        let year  = parseInt(dateParts[0]);
+        let month = parseInt(dateParts[1]);
+        let day   = parseInt(dateParts[2]);
+
+        let hour   = parseInt(timeParts[0]);
+        let minute = parseInt(timeParts[1]);
+        let second = 0;
+
+        const tzOffset = state.timezoneOffset;
+
+        // Convert local time to UTC
+        let utcHour = hour - tzOffset;
+        let utcDay = day;
+
+        if(utcHour < 0){
+            utcHour += 24;
+            utcDay -= 1;
+        }
+
+        if(utcHour >= 24){
+            utcHour -= 24;
+            utcDay += 1;
+        }
+
+        // Gregorian correction
+        if(month <= 2){
+            year -= 1;
+            month += 12;
+        }
+
+        const A = Math.floor(year / 100);
+        const B = 2 - A + Math.floor(A / 4);
+
+        const dayFraction =
+            (utcHour + (minute / 60) + (second / 3600)) / 24;
+
+        const JD =
+            Math.floor(365.25 * (year + 4716))
+            + Math.floor(30.6001 * (month + 1))
+            + utcDay
+            + B
+            - 1524.5
+            + dayFraction;
+
+        state.julianDay = JD;
+
+        return JD;
+    }
+
+    /*
+        Converts Julian Day back to calendar date
+        Used for Dasha timeline rendering
+    */
+
+    function julianToDate(JD){
+
+        let Z = Math.floor(JD + 0.5);
+        let F = (JD + 0.5) - Z;
+
+        let A = Z;
+
+        if(Z >= 2299161){
+            const alpha = Math.floor((Z - 1867216.25)/36524.25);
+            A = Z + 1 + alpha - Math.floor(alpha/4);
+        }
+
+        const B = A + 1524;
+        const C = Math.floor((B - 122.1)/365.25);
+        const D = Math.floor(365.25 * C);
+        const E = Math.floor((B - D)/30.6001);
+
+        const day = B - D - Math.floor(30.6001 * E) + F;
+
+        let month = (E < 14) ? E - 1 : E - 13;
+        let year  = (month > 2) ? C - 4716 : C - 4715;
+
+        const dayInt = Math.floor(day);
+        const fractionalDay = day - dayInt;
+
+        const hours = fractionalDay * 24;
+        const hour = Math.floor(hours);
+
+        const minutes = (hours - hour) * 60;
+        const minute = Math.floor(minutes);
+
+        const seconds = Math.round((minutes - minute) * 60);
+
+        return {
+            year,
+            month,
+            day: dayInt,
+            hour,
+            minute,
+            second: seconds
+        };
+    }
+
+    return {
+        computeJulian,
+        julianToDate
+    };
+
+})();
+  /**********************************************************************
+ AYANAMSA + SIDEREAL + NAKSHATRA ENGINE
+**********************************************************************/
+
+const SiderealEngine = (function(){
+
+    /*
+        Lahiri Ayanamsa Approximation
+        Reference epoch: 285 CE
+        Mean annual precession ≈ 50.29 arcseconds
+    */
+
+    function computeLahiriAyanamsa(jd){
+
+        const T = (jd - 2451545.0) / 36525.0;
+
+        // Lahiri formula approximation
+        const ayan =
+            22.460148
+            + 1.396042 * T
+            + 0.000087 * T * T;
+
+        return ayan % 360;
+    }
+
+    /*
+        Convert Tropical Longitude to Sidereal
+    */
+
+    function tropicalToSidereal(tropicalLongitude, ayanamsa){
+
+        let sidereal = tropicalLongitude - ayanamsa;
+
+        if(sidereal < 0) sidereal += 360;
+        if(sidereal >= 360) sidereal -= 360;
+
+        return sidereal;
+    }
+
+    /*
+        Nakshatra List
+    */
+
+    const nakshatras = [
+        "Ashwini","Bharani","Krittika","Rohini","Mrigashira",
+        "Ardra","Punarvasu","Pushya","Ashlesha","Magha",
+        "Purva Phalguni","Uttara Phalguni","Hasta","Chitra",
+        "Swati","Vishakha","Anuradha","Jyeshtha","Mula",
+        "Purva Ashadha","Uttara Ashadha","Shravana","Dhanishta",
+        "Shatabhisha","Purva Bhadrapada","Uttara Bhadrapada",
+        "Revati"
+    ];
+
+    const nakshatraLords = [
+        "Ketu","Venus","Sun","Moon","Mars",
+        "Rahu","Jupiter","Saturn","Mercury","Ketu",
+        "Venus","Sun","Moon","Mars",
+        "Rahu","Jupiter","Saturn","Mercury","Ketu",
+        "Venus","Sun","Moon","Mars",
+        "Rahu","Jupiter","Saturn","Mercury"
+    ];
+
+    /*
+        Calculate Nakshatra + Pada
+        Each Nakshatra = 13°20' = 13.333333°
+        Each Pada = 3°20'
+    */
+
+    function calculateNakshatra(moonLongitude){
+
+        const segment = 360 / 27; // 13.333333
+
+        const nakIndex = Math.floor(moonLongitude / segment);
+
+        const startDegree = nakIndex * segment;
+        const withinNak = moonLongitude - startDegree;
+
+        const pada = Math.floor(withinNak / (segment / 4)) + 1;
+
+        return {
+            name: nakshatras[nakIndex],
+            lord: nakshatraLords[nakIndex],
+            pada: pada,
+            index: nakIndex
+        };
+    }
+
+    /*
+        Approximate Moon Longitude
+        (Mean Moon calculation)
+    */
+
+    function computeMeanMoonLongitude(jd){
+
+        const T = (jd - 2451545.0) / 36525.0;
+
+        let L =
+            218.3164477
+            + 481267.88123421 * T
+            - 0.0015786 * T * T
+            + T * T * T / 538841
+            - T * T * T * T / 65194000;
+
+        L = L % 360;
+        if(L < 0) L += 360;
+
+        return L;
+    }
+
+    return {
+        computeLahiriAyanamsa,
+        tropicalToSidereal,
+        calculateNakshatra,
+        computeMeanMoonLongitude
+    };
+
+})();
+  /**********************************************************************
+ VIMSHOTTARI MAHADASHA ENGINE
+**********************************************************************/
+
+const DashaEngine = (function(){
+
+    /*
+        Vimshottari Order (120 Years Total)
+    */
+
+    const dashaOrder = [
+        "Ketu",
+        "Venus",
+        "Sun",
+        "Moon",
+        "Mars",
+        "Rahu",
+        "Jupiter",
+        "Saturn",
+        "Mercury"
+    ];
+
+    const dashaYears = {
+        "Ketu": 7,
+        "Venus": 20,
+        "Sun": 6,
+        "Moon": 10,
+        "Mars": 7,
+        "Rahu": 18,
+        "Jupiter": 16,
+        "Saturn": 19,
+        "Mercury": 17
+    };
+
+    /*
+        Find next dasha index cyclically
+    */
+
+    function nextIndex(index){
+        return (index + 1) % dashaOrder.length;
+    }
+
+    /*
+        Calculate Balance of First Mahadasha
+        Based on Moon position within Nakshatra
+    */
+
+    function calculateBirthBalance(moonLongitude, nakIndex){
+
+        const nakLength = 360 / 27; // 13.333333
+        const startDeg = nakIndex * nakLength;
+        const progressed = moonLongitude - startDeg;
+
+        const fractionCompleted = progressed / nakLength;
+        const fractionRemaining = 1 - fractionCompleted;
+
+        const startingLord = dashaOrder[nakIndex % 9];
+        const totalYears = dashaYears[startingLord];
+
+        const remainingYears = totalYears * fractionRemaining;
+
+        return {
+            lord: startingLord,
+            remainingYears: remainingYears
+        };
+    }
+
+    /*
+        Build Complete 120 Year Timeline
+    */
+
+    function buildMahadashaTimeline(jdBirth, birthBalance){
+
+        let timeline = [];
+
+        let currentJD = jdBirth;
+        let currentLord = birthBalance.lord;
+        let remaining = birthBalance.remainingYears;
+
+        const yearToDays = 365.2425;
+
+        // First Partial Dasha
+        let durationDays = remaining * yearToDays;
+
+        timeline.push({
+            lord: currentLord,
+            startJD: currentJD,
+            endJD: currentJD + durationDays
+        });
+
+        currentJD += durationDays;
+
+        let index = dashaOrder.indexOf(currentLord);
+        index = nextIndex(index);
+
+        // Remaining Full Cycles
+        let totalYearsAdded = remaining;
+
+        while(totalYearsAdded < 120){
+
+            const lord = dashaOrder[index];
+            const years = dashaYears[lord];
+
+            const days = years * yearToDays;
+
+            timeline.push({
+                lord: lord,
+                startJD: currentJD,
+                endJD: currentJD + days
+            });
+
+            currentJD += days;
+            totalYearsAdded += years;
+
+            index = nextIndex(index);
+        }
+
+        return timeline;
+    }
+
+    return {
+        calculateBirthBalance,
+        buildMahadashaTimeline
+    };
+
+})();
+  /**********************************************************************
+ ANTARDASHA + PRATYANTAR ENGINE
+**********************************************************************/
+
+const SubDashaEngine = (function(){
+
+    const order = [
+        "Ketu","Venus","Sun","Moon",
+        "Mars","Rahu","Jupiter","Saturn","Mercury"
+    ];
+
+    const years = {
+        "Ketu": 7,
+        "Venus": 20,
+        "Sun": 6,
+        "Moon": 10,
+        "Mars": 7,
+        "Rahu": 18,
+        "Jupiter": 16,
+        "Saturn": 19,
+        "Mercury": 17
+    };
+
+    const YEAR_DAYS = 365.2425;
+
+    function nextIndex(i){
+        return (i + 1) % order.length;
+    }
+
+    /*
+        Build Antardasha inside Mahadasha
+        Formula:
+        (MD_years × AD_years) / 120
+    */
+
+    function buildAntardasha(mahadasha){
+
+        const mdYears = years[mahadasha.lord];
+        const mdDurationDays = mahadasha.endJD - mahadasha.startJD;
+
+        let result = [];
+
+        let currentJD = mahadasha.startJD;
+
+        let index = order.indexOf(mahadasha.lord);
+
+        for(let i = 0; i < 9; i++){
+
+            const adLord = order[index];
+            const adYears = years[adLord];
+
+            const proportion = (mdYears * adYears) / 120;
+            const adDays = proportion * YEAR_DAYS;
+
+            result.push({
+                lord: adLord,
+                startJD: currentJD,
+                endJD: currentJD + adDays
+            });
+
+            currentJD += adDays;
+            index = nextIndex(index);
+        }
+
+        return result;
+    }
+
+    /*
+        Build Pratyantar inside Antardasha
+        Formula:
+        (AD_years × PD_years) / 120
+    */
+
+    function buildPratyantar(antardasha){
+
+        const adYears = years[antardasha.lord];
+        let result = [];
+
+        let currentJD = antardasha.startJD;
+
+        let index = order.indexOf(antardasha.lord);
+
+        for(let i = 0; i < 9; i++){
+
+            const pdLord = order[index];
+            const pdYears = years[pdLord];
+
+            const proportion = (adYears * pdYears) / 120;
+            const pdDays = proportion * YEAR_DAYS;
+
+            result.push({
+                lord: pdLord,
+                startJD: currentJD,
+                endJD: currentJD + pdDays
+            });
+
+            currentJD += pdDays;
+            index = nextIndex(index);
+        }
+
+        return result;
+    }
+
+    /*
+        Build Complete Nested Structure
+    */
+
+    function buildFullHierarchy(mahadashaTimeline){
+
+        let full = [];
+
+        mahadashaTimeline.forEach(md => {
+
+            const antars = buildAntardasha(md);
+
+            antars.forEach(ad => {
+                ad.pratyantar = buildPratyantar(ad);
+            });
+
+            md.antardasha = antars;
+            full.push(md);
+        });
+
+        return full;
+    }
+
+    return {
+        buildAntardasha,
+        buildPratyantar,
+        buildFullHierarchy
+    };
+
+})();
+  /**********************************************************************
+ MAIN EXECUTION + UI RENDERING ENGINE
+**********************************************************************/
+
+const UIEngine = (function(){
+
+    function formatDate(jd){
+        const d = TimeEngine.julianToDate(jd);
+
+        const dd = String(d.day).padStart(2,"0");
+        const mm = String(d.month).padStart(2,"0");
+        const yyyy = d.year;
+
+        return `${dd}-${mm}-${yyyy}`;
+    }
+
+    function renderTimeline(fullHierarchy){
+
+        const output = document.getElementById("output");
+        output.innerHTML = "";
+
+        fullHierarchy.forEach(md => {
+
+            const mdBlock = document.createElement("div");
+            mdBlock.style.marginBottom = "25px";
+
+            mdBlock.innerHTML = `
+                <h2 style="color:#ffcc00">
+                    ${md.lord} Mahadasha
+                    (${formatDate(md.startJD)} → ${formatDate(md.endJD)})
+                </h2>
+            `;
+
+            md.antardasha.forEach(ad => {
+
+                const adDiv = document.createElement("div");
+                adDiv.style.marginLeft = "20px";
+                adDiv.style.marginBottom = "10px";
+
+                adDiv.innerHTML = `
+                    <h3 style="color:#00ccff">
+                        ${ad.lord} Antardasha
+                        (${formatDate(ad.startJD)} → ${formatDate(ad.endJD)})
+                    </h3>
+                `;
+
+                ad.pratyantar.forEach(pd => {
+
+                    const pdDiv = document.createElement("div");
+                    pdDiv.style.marginLeft = "40px";
+                    pdDiv.style.fontSize = "14px";
+                    pdDiv.style.marginBottom = "5px";
+
+                    pdDiv.innerHTML = `
+                        ${pd.lord} Pratyantar
+                        (${formatDate(pd.startJD)} → ${formatDate(pd.endJD)})
+                    `;
+
+                    adDiv.appendChild(pdDiv);
+                });
+
+                mdBlock.appendChild(adDiv);
+            });
+
+            output.appendChild(mdBlock);
+        });
+    }
+
+    return {
+        renderTimeline
+    };
+
+})();
+  /**********************************************************************
+ MASTER CONTROLLER - FULL ENGINE EXECUTION
+**********************************************************************/
+
+document.getElementById("calculateBtn").addEventListener("click", function(){
+
+    try{
+
+        // 1️⃣ Collect Inputs
+        const dob = document.getElementById("dob").value;
+        const tob = document.getElementById("tob").value;
+        const city = document.getElementById("city").value;
+
+        if(!dob || !tob || !city){
+            alert("Please fill all fields.");
+            return;
+        }
+
+        const cityData = CityDatabase.getCity(city);
+
+        if(!cityData){
+            alert("City data not found.");
+            return;
+        }
+
+        // 2️⃣ Store in Engine State
+        AstroEngine.state.dob = dob;
+        AstroEngine.state.tob = tob;
+        AstroEngine.state.latitude = cityData.lat;
+        AstroEngine.state.longitude = cityData.lon;
+        AstroEngine.state.timezoneOffset = cityData.tz;
+
+        // 3️⃣ Compute Julian Day
+        const jd = TimeEngine.computeJulian();
+
+        // 4️⃣ Compute Moon Longitude (Tropical)
+        const tropicalMoon =
+            SiderealEngine.computeMeanMoonLongitude(jd);
+
+        // 5️⃣ Compute Lahiri Ayanamsa
+        const ayan =
+            SiderealEngine.computeLahiriAyanamsa(jd);
+
+        // 6️⃣ Convert to Sidereal
+        const siderealMoon =
+            SiderealEngine.tropicalToSidereal(
+                tropicalMoon,
+                ayan
+            );
+
+        // 7️⃣ Determine Nakshatra
+        const nak =
+            SiderealEngine.calculateNakshatra(
+                siderealMoon
+            );
+
+        // 8️⃣ Birth Balance Mahadasha
+        const birthBalance =
+            DashaEngine.calculateBirthBalance(
+                siderealMoon,
+                nak.index
+            );
+
+        // 9️⃣ Build Mahadasha Timeline
+        const mdTimeline =
+            DashaEngine.buildMahadashaTimeline(
+                jd,
+                birthBalance
+            );
+
+        // 🔟 Build Full Hierarchy
+        const fullHierarchy =
+            SubDashaEngine.buildFullHierarchy(
+                mdTimeline
+            );
+
+        // 1️⃣1️⃣ Render Timeline
+        UIEngine.renderTimeline(fullHierarchy);
+
+        console.log("Calculation Complete.");
+        console.log("Nakshatra:", nak.name, "Pada:", nak.pada);
+        console.log("Starting Mahadasha:", birthBalance.lord);
+
+    }catch(error){
+
+        console.error(error);
+        alert("Error during calculation. Check console.");
+    }
+
+});
+
+
+/**********************************************************************
+ END OF SCRIPT
+**********************************************************************/
+</script>
+</body>
+</html>
